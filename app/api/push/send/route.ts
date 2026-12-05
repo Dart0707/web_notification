@@ -135,6 +135,7 @@ export async function POST(request: Request) {
   let sent = 0;
   let expired = 0;
   let failed = 0;
+  const failureStatusCodes: Array<number | null> = [];
 
   await Promise.all(
     savedSubscriptions.map(async (serialized) => {
@@ -170,6 +171,7 @@ export async function POST(request: Request) {
         }
 
         console.error("Push delivery failed.", statusCode);
+        failureStatusCodes.push(statusCode ?? null);
         failed += 1;
       }
     }),
@@ -177,7 +179,13 @@ export async function POST(request: Request) {
 
   if (failed > 0) {
     return Response.json(
-      { error: "Some notifications could not be sent.", sent, expired, failed },
+      {
+        error: "Some notifications could not be sent.",
+        sent,
+        expired,
+        failed,
+        failureStatusCodes,
+      },
       { status: 502 },
     );
   }

@@ -7,6 +7,10 @@ type ApiResponse = {
   error?: string;
   message?: string;
   publicKey?: string;
+  sent?: number;
+  expired?: number;
+  failed?: number;
+  failureStatusCodes?: Array<number | null>;
 };
 
 function toApiResponse(value: unknown): ApiResponse | null {
@@ -21,6 +25,15 @@ function toApiResponse(value: unknown): ApiResponse | null {
     message: typeof record.message === "string" ? record.message : undefined,
     publicKey:
       typeof record.publicKey === "string" ? record.publicKey : undefined,
+    sent: typeof record.sent === "number" ? record.sent : undefined,
+    expired: typeof record.expired === "number" ? record.expired : undefined,
+    failed: typeof record.failed === "number" ? record.failed : undefined,
+    failureStatusCodes: Array.isArray(record.failureStatusCodes)
+      ? record.failureStatusCodes.filter(
+          (code): code is number | null =>
+            code === null || typeof code === "number",
+        )
+      : undefined,
   };
 }
 
@@ -57,8 +70,15 @@ async function readResponse(response: Response): Promise<ApiResponse> {
   }
 
   if (!response.ok) {
+    const statusCodes = data?.failureStatusCodes
+      ?.map((code) => (code === null ? "unknown" : String(code)))
+      .join(", ");
+    const providerDetail = statusCodes
+      ? ` Push service status code(s): ${statusCodes}.`
+      : "";
+
     throw new Error(
-      data?.error ?? `Push API returned HTTP ${response.status}.`,
+      `${data?.error ?? `Push API returned HTTP ${response.status}.`}${providerDetail}`,
     );
   }
 
@@ -73,6 +93,12 @@ export default function Home() {
   const [isBusy, setIsBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [messageType, setMessageType] = useState<"success" | "error" | "">("");
+  const [apiKey, setApiKey] = useState("");
+  const [isSending, setIsSending] = useState(false);
+  const [sendMessage, setSendMessage] = useState("");
+  const [sendMessageType, setSendMessageType] = useState<
+    "success" | "error" | ""
+  >("");
 
   async function enableNotifications() {
     setMessage("");
@@ -149,6 +175,44 @@ export default function Home() {
       setMessageType("error");
     } finally {
       setIsBusy(false);
+    }
+  }
+
+  async function sendTestNotification(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSendMessage("");
+    setSendMessageType("");
+    setIsSending(true);
+
+    try {
+      const response = await fetch("/api/push/send", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey.trim()}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          title: "Push Lab test",
+          body: "This notification was sent from your laptop.",
+          url: "/",
+        }),
+      });
+      const result = await readResponse(response);
+      const sent = result.sent ?? 0;
+
+      setSendMessage(
+        `Push accepted for ${sent} subscribed device${sent === 1 ? "" : "s"}.`,
+      );
+      setSendMessageType("success");
+    } catch (error) {
+      setSendMessage(
+        error instanceof Error
+          ? error.message
+          : "Could not send the test notification.",
+      );
+      setSendMessageType("error");
+    } finally {
+      setIsSending(false);
     }
   }
 
@@ -326,6 +390,57 @@ export default function Home() {
             <p>Notifications arrive, even with the app closed.</p>
           </div>
         </article>
+      </section>
+
+      <section className="remote-send" aria-labelledby="remote-send-title">
+        <div className="remote-send-copy">
+          <p className="eyebrow">
+            <span className="eyebrow-line" />
+            REMOTE TEST
+          </p>
+          <h2 id="remote-send-title">Send a ping to your phone.</h2>
+          <p>
+            Subscribe your phone first. Then send a test here—even while the
+            phone app is closed.
+          </p>
+        </div>
+        <form className="remote-send-form" onSubmit={sendTestNotification}>
+          <label className="api-key-label" htmlFor="push-api-key">
+            PUSH API KEY
+          </label>
+          <input
+            autoComplete="off"
+            className="api-key-input"
+            id="push-api-key"
+            name="push-api-key"
+            onChange={(event) => setApiKey(event.target.value)}
+            placeholder="Enter your PUSH_API_KEY"
+            spellCheck={false}
+            type="password"
+            value={apiKey}
+          />
+          <button
+            className="send-button"
+            type="submit"
+            disabled={!apiKey.trim() || isSending}
+          >
+            {isSending ? "Sending…" : "Send test notification"}
+          </button>
+          <p className="key-note">
+            The key stays in this page’s memory and is cleared when you leave.
+          </p>
+          {sendMessage && (
+            <p
+              className={`feedback feedback-${sendMessageType}`}
+              role={sendMessageType === "error" ? "alert" : "status"}
+            >
+              <span aria-hidden="true">
+                {sendMessageType === "success" ? "✓" : "!"}
+              </span>
+              {sendMessage}
+            </p>
+          )}
+        </form>
       </section>
 
       <footer className="footer">

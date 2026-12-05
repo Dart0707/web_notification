@@ -424,6 +424,109 @@ h1 span {
   background: var(--line);
 }
 
+.remote-send {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 48px;
+  padding: 37px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.remote-send-copy .eyebrow {
+  margin-bottom: 14px;
+}
+
+.remote-send-copy h2 {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(24px, 3vw, 34px);
+  font-weight: 400;
+  letter-spacing: -0.8px;
+}
+
+.remote-send-copy > p:last-child {
+  max-width: 380px;
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.remote-send-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+
+.api-key-label,
+.key-note {
+  grid-column: 1 / -1;
+}
+
+.api-key-label {
+  color: #77786f;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 1.3px;
+}
+
+.api-key-input {
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 13px;
+  border: 1px solid #d8d4ca;
+  border-radius: 7px;
+  background: #fffdf9;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+
+.api-key-input:focus-visible {
+  outline: 3px solid #bb674e33;
+  border-color: var(--accent);
+}
+
+.send-button {
+  min-height: 48px;
+  padding: 0 17px;
+  border: 0;
+  border-radius: 7px;
+  background: #282b27;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 150ms ease;
+}
+
+.send-button:hover:not(:disabled) {
+  background: #3a3d38;
+}
+
+.send-button:focus-visible {
+  outline: 3px solid #bb674e66;
+  outline-offset: 3px;
+}
+
+.send-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.key-note {
+  margin: 0;
+  color: #828178;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.remote-send-form .feedback {
+  grid-column: 1 / -1;
+  margin-top: 2px;
+}
+
 .footer {
   min-height: 65px;
   display: flex;
@@ -487,6 +590,29 @@ h1 span {
     grid-template-columns: 1fr;
     gap: 0;
     padding: 3px 0;
+  }
+
+  .remote-send {
+    grid-template-columns: 1fr;
+    gap: 22px;
+    padding: 30px 0;
+  }
+
+  .remote-send-form {
+    grid-template-columns: 1fr;
+  }
+
+  .api-key-label,
+  .key-note {
+    grid-column: 1;
+  }
+
+  .send-button {
+    min-height: 50px;
+  }
+
+  .remote-send-form .feedback {
+    grid-column: 1;
   }
 
   .step {

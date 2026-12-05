@@ -42,8 +42,10 @@ between requests, so subscriptions are stored in Upstash Redis.
    permission requested from a Home Screen web app.
 3. Tap **Enable notifications** and allow the permission prompt. The app saves
    the device subscription and sends an initial test notification.
-4. Close the app. To send another notification later, call the protected API
-   from a trusted server or terminal:
+4. Close the app. To send another notification later, enter `PUSH_API_KEY` in
+   the page's **Remote test** section and click **Send test notification**.
+   The key is kept only in the page's memory and sent over HTTPS to the
+   protected API. You can also call the API from a trusted server or terminal:
 
    ```bash
    curl -X POST "https://YOUR-DEPLOYMENT.vercel.app/api/push/send" \
