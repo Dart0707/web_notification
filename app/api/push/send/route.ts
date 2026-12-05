@@ -76,7 +76,10 @@ export async function POST(request: Request) {
 
   if (!configuration || !redis) {
     return Response.json(
-      { error: "Push is not fully configured on this server." },
+      {
+        error:
+          "Push is not fully configured. Check the VAPID variables and valid Upstash REST URL and token.",
+      },
       { status: 503 },
     );
   }

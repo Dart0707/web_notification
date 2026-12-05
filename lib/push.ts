@@ -79,7 +79,22 @@ export function getRedis(): Redis | null {
     return null;
   }
 
-  return new Redis({ url, token });
+  try {
+    const parsedUrl = new URL(url);
+    if (parsedUrl.protocol !== "https:" || !parsedUrl.hostname) {
+      console.error(
+        "UPSTASH_REDIS_REST_URL must be the database REST URL starting with https://.",
+      );
+      return null;
+    }
+
+    return new Redis({ url, token });
+  } catch {
+    console.error(
+      "UPSTASH_REDIS_REST_URL is invalid. Use the database REST URL starting with https://.",
+    );
+    return null;
+  }
 }
 
 export async function removeSubscription(

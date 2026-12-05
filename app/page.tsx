@@ -9,6 +9,21 @@ type ApiResponse = {
   publicKey?: string;
 };
 
+function toApiResponse(value: unknown): ApiResponse | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return null;
+  }
+
+  const record = value as Record<string, unknown>;
+
+  return {
+    error: typeof record.error === "string" ? record.error : undefined,
+    message: typeof record.message === "string" ? record.message : undefined,
+    publicKey:
+      typeof record.publicKey === "string" ? record.publicKey : undefined,
+  };
+}
+
 function decodeVapidKey(value: string): ArrayBuffer {
   const padding = "=".repeat((4 - (value.length % 4)) % 4);
   const decoded = window.atob(
@@ -23,11 +38,32 @@ function decodeVapidKey(value: string): ArrayBuffer {
   return bytes.buffer;
 }
 
-async function readResponse<T extends ApiResponse>(response: Response): Promise<T> {
-  const data = (await response.json()) as T;
+async function readResponse(response: Response): Promise<ApiResponse> {
+  const text = await response.text();
+  let data: ApiResponse | null = null;
+
+  if (text) {
+    try {
+      data = toApiResponse(JSON.parse(text));
+    } catch {
+      if (!response.ok) {
+        throw new Error(
+          `Push API returned HTTP ${response.status} with a non-JSON response.`,
+        );
+      }
+
+      throw new Error("Push API returned an invalid JSON response.");
+    }
+  }
 
   if (!response.ok) {
-    throw new Error(data.error ?? "The push request could not be completed.");
+    throw new Error(
+      data?.error ?? `Push API returned HTTP ${response.status}.`,
+    );
+  }
+
+  if (!data) {
+    throw new Error("Push API returned an empty or invalid response.");
   }
 
   return data;
@@ -76,9 +112,10 @@ export default function Home() {
       const keyResponse = await fetch("/api/push/public-key", {
         cache: "no-store",
       });
-      const { publicKey } = await readResponse<{ publicKey: string }>(
-        keyResponse,
-      );
+      const { publicKey } = await readResponse(keyResponse);
+      if (!publicKey) {
+        throw new Error("The server response did not include a VAPID public key.");
+      }
       const registration = await navigator.serviceWorker.register("/sw.js");
       await navigator.serviceWorker.ready;
 
@@ -96,7 +133,7 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(subscription),
       });
-      const result = await readResponse<ApiResponse>(subscribeResponse);
+      const result = await readResponse(subscribeResponse);
 
       setMessage(
         result.message ??
