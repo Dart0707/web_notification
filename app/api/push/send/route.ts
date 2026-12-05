@@ -1,9 +1,10 @@
-import { timingSafeEqual } from "node:crypto";
 import { sendNotification, setVapidDetails } from "web-push";
 import {
   getPushErrorStatus,
   getRedis,
+  getSubscriptionTargetId,
   getVapidConfiguration,
+  isPushApiAuthorized,
   isPushSubscription,
   removeSubscription,
   subscriptionSet,
@@ -13,23 +14,8 @@ type PushPayload = {
   title: string;
   body: string;
   url: string;
+  targetId?: string;
 };
-
-function isAuthorized(request: Request): boolean {
-  const apiKey = process.env.PUSH_API_KEY;
-  const authorization = request.headers.get("authorization");
-
-  if (!apiKey || !authorization) {
-    return false;
-  }
-
-  const expected = Buffer.from(`Bearer ${apiKey}`);
-  const received = Buffer.from(authorization);
-
-  return (
-    expected.length === received.length && timingSafeEqual(expected, received)
-  );
-}
 
 function getPushPayload(value: unknown): PushPayload | null {
   if (typeof value !== "object" || value === null) {
@@ -40,6 +26,7 @@ function getPushPayload(value: unknown): PushPayload | null {
   const title = payload.title ?? "Push Lab";
   const body = payload.body ?? "A notification from your web push API.";
   const url = payload.url ?? "/";
+  const targetId = payload.targetId;
 
   if (
     typeof title !== "string" ||
@@ -51,12 +38,14 @@ function getPushPayload(value: unknown): PushPayload | null {
     typeof url !== "string" ||
     !url.startsWith("/") ||
     url.startsWith("//") ||
-    url.length > 500
+    url.length > 500 ||
+    (targetId !== undefined &&
+      (typeof targetId !== "string" || !/^[a-f0-9]{64}$/.test(targetId)))
   ) {
     return null;
   }
 
-  return { title, body, url };
+  return { title, body, url, targetId };
 }
 
 export async function POST(request: Request) {
@@ -67,7 +56,7 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!isAuthorized(request)) {
+  if (!isPushApiAuthorized(request)) {
     return Response.json({ error: "Unauthorized." }, { status: 401 });
   }
 
@@ -132,6 +121,36 @@ export async function POST(request: Request) {
     );
   }
 
+  if (payload.targetId) {
+    savedSubscriptions = savedSubscriptions.filter((serialized) => {
+      try {
+        const subscription: unknown = JSON.parse(serialized);
+        return (
+          isPushSubscription(subscription) &&
+          getSubscriptionTargetId(subscription.endpoint) === payload.targetId
+        );
+      } catch {
+        return false;
+      }
+    });
+
+    if (savedSubscriptions.length === 0) {
+      return Response.json(
+        {
+          error:
+            "The selected device is no longer subscribed. Reload the device list and try again.",
+        },
+        { status: 404 },
+      );
+    }
+  }
+
+  const notificationPayload = JSON.stringify({
+    title: payload.title,
+    body: payload.body,
+    url: payload.url,
+  });
+
   let sent = 0;
   let expired = 0;
   let failed = 0;
@@ -155,7 +174,7 @@ export async function POST(request: Request) {
       }
 
       try {
-        await sendNotification(subscription, JSON.stringify(payload));
+        await sendNotification(subscription, notificationPayload);
         sent += 1;
       } catch (error) {
         const statusCode = getPushErrorStatus(error);

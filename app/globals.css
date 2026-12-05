@@ -488,6 +488,19 @@ h1 span {
   border-color: var(--accent);
 }
 
+.api-key-input:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.notification-message-input {
+  grid-column: 1 / -1;
+}
+
+.target-select {
+  grid-column: 1 / -1;
+}
+
 .send-button {
   min-height: 48px;
   padding: 0 17px;
@@ -604,6 +617,14 @@ h1 span {
 
   .api-key-label,
   .key-note {
+    grid-column: 1;
+  }
+
+  .notification-message-input {
+    grid-column: 1;
+  }
+
+  .target-select {
     grid-column: 1;
   }
 

@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { Redis } from "@upstash/redis";
 
 export type PushSubscriptionInput = {
@@ -15,6 +16,26 @@ export type VapidConfiguration = {
 };
 
 export const subscriptionSet = "push:subscriptions";
+
+export function isPushApiAuthorized(request: Request): boolean {
+  const apiKey = process.env.PUSH_API_KEY;
+  const authorization = request.headers.get("authorization");
+
+  if (!apiKey || !authorization) {
+    return false;
+  }
+
+  const expected = Buffer.from(`Bearer ${apiKey}`);
+  const received = Buffer.from(authorization);
+
+  return (
+    expected.length === received.length && timingSafeEqual(expected, received)
+  );
+}
+
+export function getSubscriptionTargetId(endpoint: string): string {
+  return createHash("sha256").update(endpoint).digest("hex");
+}
 
 export function isPushSubscription(
   value: unknown,

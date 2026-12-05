@@ -7,11 +7,29 @@ type ApiResponse = {
   error?: string;
   message?: string;
   publicKey?: string;
+  targets?: PushTarget[];
   sent?: number;
   expired?: number;
   failed?: number;
   failureStatusCodes?: Array<number | null>;
 };
+
+type PushTarget = {
+  id: string;
+  label: string;
+};
+
+function toPushTarget(value: unknown): PushTarget | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return null;
+  }
+
+  const record = value as Record<string, unknown>;
+
+  return typeof record.id === "string" && typeof record.label === "string"
+    ? { id: record.id, label: record.label }
+    : null;
+}
 
 function toApiResponse(value: unknown): ApiResponse | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -25,6 +43,11 @@ function toApiResponse(value: unknown): ApiResponse | null {
     message: typeof record.message === "string" ? record.message : undefined,
     publicKey:
       typeof record.publicKey === "string" ? record.publicKey : undefined,
+    targets: Array.isArray(record.targets)
+      ? record.targets
+          .map(toPushTarget)
+          .filter((target): target is PushTarget => target !== null)
+      : undefined,
     sent: typeof record.sent === "number" ? record.sent : undefined,
     expired: typeof record.expired === "number" ? record.expired : undefined,
     failed: typeof record.failed === "number" ? record.failed : undefined,
@@ -95,10 +118,28 @@ export default function Home() {
   const [messageType, setMessageType] = useState<"success" | "error" | "">("");
   const [apiKey, setApiKey] = useState("");
   const [isSending, setIsSending] = useState(false);
+  const [isLoadingTargets, setIsLoadingTargets] = useState(false);
+  const [targets, setTargets] = useState<PushTarget[]>([]);
+  const [targetsLoadedForKey, setTargetsLoadedForKey] = useState("");
+  const [targetId, setTargetId] = useState("all");
+  const [notificationMessage, setNotificationMessage] = useState("");
   const [sendMessage, setSendMessage] = useState("");
+  const [sendMessageForm, setSendMessageForm] = useState<
+    "default" | "targeted" | ""
+  >("");
   const [sendMessageType, setSendMessageType] = useState<
     "success" | "error" | ""
   >("");
+
+  function updateApiKey(value: string) {
+    setApiKey(value);
+    setTargets([]);
+    setTargetsLoadedForKey("");
+    setTargetId("all");
+    setSendMessage("");
+    setSendMessageForm("");
+    setSendMessageType("");
+  }
 
   async function enableNotifications() {
     setMessage("");
@@ -178,9 +219,58 @@ export default function Home() {
     }
   }
 
-  async function sendTestNotification(event: React.FormEvent<HTMLFormElement>) {
+  async function loadTargets() {
+    const trimmedApiKey = apiKey.trim();
+    if (
+      !trimmedApiKey ||
+      isLoadingTargets ||
+      targetsLoadedForKey === trimmedApiKey
+    ) {
+      return;
+    }
+
+    setSendMessage("");
+    setSendMessageForm("targeted");
+    setSendMessageType("");
+    setIsLoadingTargets(true);
+
+    try {
+      const response = await fetch("/api/push/targets", {
+        headers: { Authorization: `Bearer ${trimmedApiKey}` },
+        cache: "no-store",
+      });
+      const result = await readResponse(response);
+      const availableTargets = result.targets ?? [];
+
+      setTargets(availableTargets);
+      setTargetsLoadedForKey(trimmedApiKey);
+      setTargetId("all");
+      setSendMessage(
+        availableTargets.length
+          ? `Loaded ${availableTargets.length} subscribed device${availableTargets.length === 1 ? "" : "s"}.`
+          : "No subscribed devices are available yet.",
+      );
+      setSendMessageType(availableTargets.length ? "success" : "error");
+    } catch (error) {
+      setSendMessage(
+        error instanceof Error
+          ? error.message
+          : "Could not load subscribed devices.",
+      );
+      setSendMessageType("error");
+    } finally {
+      setIsLoadingTargets(false);
+    }
+  }
+
+  async function sendTestNotification(
+    event: React.FormEvent<HTMLFormElement>,
+    body = "This notification was sent from your laptop.",
+    selectedTargetId?: string,
+  ) {
     event.preventDefault();
     setSendMessage("");
+    setSendMessageForm(selectedTargetId === undefined ? "default" : "targeted");
     setSendMessageType("");
     setIsSending(true);
 
@@ -193,8 +283,11 @@ export default function Home() {
         },
         body: JSON.stringify({
           title: "Push Lab test",
-          body: "This notification was sent from your laptop.",
+          body,
           url: "/",
+          ...(selectedTargetId && selectedTargetId !== "all"
+            ? { targetId: selectedTargetId }
+            : {}),
         }),
       });
       const result = await readResponse(response);
@@ -411,9 +504,10 @@ export default function Home() {
           <input
             autoComplete="off"
             className="api-key-input"
+            disabled={isLoadingTargets}
             id="push-api-key"
             name="push-api-key"
-            onChange={(event) => setApiKey(event.target.value)}
+            onChange={(event) => updateApiKey(event.target.value)}
             placeholder="Enter your PUSH_API_KEY"
             spellCheck={false}
             type="password"
@@ -426,10 +520,100 @@ export default function Home() {
           >
             {isSending ? "Sending…" : "Send test notification"}
           </button>
+
           <p className="key-note">
             The key stays in this page’s memory and is cleared when you leave.
           </p>
-          {sendMessage && (
+          {sendMessage && sendMessageForm === "default" && (
+            <p
+              className={`feedback feedback-${sendMessageType}`}
+              role={sendMessageType === "error" ? "alert" : "status"}
+            >
+              <span aria-hidden="true">
+                {sendMessageType === "success" ? "✓" : "!"}
+              </span>
+              {sendMessage}
+            </p>
+          )}
+        </form>
+
+        <form
+          className="remote-send-form"
+          onSubmit={(event) =>
+            sendTestNotification(event, notificationMessage, targetId)
+          }
+        >
+          <label className="api-key-label" htmlFor="targeted-push-api-key">
+            PUSH API KEY
+          </label>
+          <input
+            autoComplete="off"
+            className="api-key-input"
+            disabled={isLoadingTargets}
+            id="targeted-push-api-key"
+            name="targeted-push-api-key"
+            onChange={(event) => updateApiKey(event.target.value)}
+            placeholder="Enter your PUSH_API_KEY"
+            spellCheck={false}
+            type="password"
+            value={apiKey}
+          />
+          <label className="api-key-label" htmlFor="notification-message">
+            NOTIFICATION MESSAGE
+          </label>
+          <input
+            autoComplete="off"
+            className="api-key-input notification-message-input"
+            id="notification-message"
+            maxLength={300}
+            name="notification-message"
+            onChange={(event) => setNotificationMessage(event.target.value)}
+            placeholder="Write the message to send"
+            required
+            type="text"
+            value={notificationMessage}
+          />
+          <label className="api-key-label" htmlFor="target-device">
+            SEND TO
+          </label>
+          <select
+            className="api-key-input target-select"
+            id="target-device"
+            name="target-device"
+            onFocus={loadTargets}
+            onChange={(event) => setTargetId(event.target.value)}
+            disabled={!apiKey.trim() || isLoadingTargets}
+            value={targetId}
+          >
+            <option value="all">
+              {isLoadingTargets
+                ? "Loading subscribed devices…"
+                : "All subscribed devices"}
+            </option>
+            {targets.map((target) => (
+              <option key={target.id} value={target.id}>
+                {target.label}
+              </option>
+            ))}
+          </select>
+          <button
+            className="send-button"
+            type="submit"
+            disabled={
+              !apiKey.trim() ||
+              !notificationMessage.trim() ||
+              notificationMessage.length > 300 ||
+              isSending ||
+              isLoadingTargets
+            }
+          >
+            {isSending ? "Sending…" : "Send notification"}
+          </button>
+
+          <p className="key-note">
+            The key stays in this page’s memory and is cleared when you leave.
+          </p>
+          {sendMessage && sendMessageForm === "targeted" && (
             <p
               className={`feedback feedback-${sendMessageType}`}
               role={sendMessageType === "error" ? "alert" : "status"}
