@@ -88,7 +88,7 @@ export function getRedis(): Redis | null {
       return null;
     }
 
-    return new Redis({ url, token });
+    return new Redis({ url, token, automaticDeserialization: false });
   } catch {
     console.error(
       "UPSTASH_REDIS_REST_URL is invalid. Use the database REST URL starting with https://.",
