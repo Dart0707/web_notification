@@ -1,69 +1,300 @@
-import Image from "next/image";
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+
+type ApiResponse = {
+  error?: string;
+  message?: string;
+  publicKey?: string;
+};
+
+function decodeVapidKey(value: string): ArrayBuffer {
+  const padding = "=".repeat((4 - (value.length % 4)) % 4);
+  const decoded = window.atob(
+    (value + padding).replace(/-/g, "+").replace(/_/g, "/"),
+  );
+  const bytes = new Uint8Array(decoded.length);
+
+  for (let index = 0; index < decoded.length; index += 1) {
+    bytes[index] = decoded.charCodeAt(index);
+  }
+
+  return bytes.buffer;
+}
+
+async function readResponse<T extends ApiResponse>(response: Response): Promise<T> {
+  const data = (await response.json()) as T;
+
+  if (!response.ok) {
+    throw new Error(data.error ?? "The push request could not be completed.");
+  }
+
+  return data;
+}
 
 export default function Home() {
+  const [isBusy, setIsBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [messageType, setMessageType] = useState<"success" | "error" | "">("");
+
+  async function enableNotifications() {
+    setMessage("");
+    setMessageType("");
+    setIsBusy(true);
+
+    try {
+      if (
+        !("serviceWorker" in navigator) ||
+        !("PushManager" in window) ||
+        !("Notification" in window)
+      ) {
+        throw new Error(
+          "This browser does not support web push. Try the latest Safari or Chrome.",
+        );
+      }
+
+      if (!window.isSecureContext) {
+        throw new Error("Push notifications require HTTPS.");
+      }
+
+      if (Notification.permission === "denied") {
+        throw new Error(
+          "Notifications are blocked for this site. Allow them in your browser or device settings, then try again.",
+        );
+      }
+
+      const permission =
+        Notification.permission === "granted"
+          ? "granted"
+          : await Notification.requestPermission();
+
+      if (permission !== "granted") {
+        throw new Error("Allow notifications to receive a push test.");
+      }
+
+      const keyResponse = await fetch("/api/push/public-key", {
+        cache: "no-store",
+      });
+      const { publicKey } = await readResponse<{ publicKey: string }>(
+        keyResponse,
+      );
+      const registration = await navigator.serviceWorker.register("/sw.js");
+      await navigator.serviceWorker.ready;
+
+      const existingSubscription =
+        await registration.pushManager.getSubscription();
+      const subscription =
+        existingSubscription ??
+        (await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: decodeVapidKey(publicKey),
+        }));
+
+      const subscribeResponse = await fetch("/api/push/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(subscription),
+      });
+      const result = await readResponse<ApiResponse>(subscribeResponse);
+
+      setMessage(
+        result.message ??
+          "You’re subscribed. A test notification has been sent to this device.",
+      );
+      setMessageType("success");
+    } catch (error) {
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : "Something went wrong while enabling notifications.",
+      );
+      setMessageType("error");
+    } finally {
+      setIsBusy(false);
+    }
+  }
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+    <main className="page-shell">
+      <header className="topbar">
+        <Link className="brand" href="/" aria-label="Push Lab home">
+          <span className="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path
+                d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4"
+                stroke="currentColor"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="1.7"
+              />
+            </svg>
+          </span>
+          <span>push<span className="brand-light">lab</span></span>
+        </Link>
+        <span className="topbar-label">
+          <span className="live-dot" />
+          WEB PUSH TEST
+        </span>
+      </header>
+
+      <section className="hero">
+        <div className="hero-copy">
+          <p className="eyebrow">
+            <span className="eyebrow-line" />
+            YOUR DEVICE, CONNECTED
           </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+          <h1>
+            A little ping,
+            <br />
+            <span>wherever you are.</span>
+          </h1>
+          <p className="intro">
+            Turn on notifications and we’ll send a test ping to this device.
+            Push works even when you’ve closed the app.
+          </p>
+
+          <aside className="install-note">
+            <span className="install-icon" aria-hidden="true">i</span>
+            <p>
+              <strong>On iPhone?</strong> First add this site to your Home
+              Screen using Safari’s Share menu, then open it from there.
+              iPhone web push requires iOS 16.4 or later.
+            </p>
+          </aside>
+
+          <button
+            className="enable-button"
+            type="button"
+            onClick={enableNotifications}
+            disabled={isBusy}
           >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+            <span>{isBusy ? "Setting things up…" : "Enable notifications"}</span>
+            {!isBusy && (
+              <span className="button-arrow" aria-hidden="true">
+                <svg viewBox="0 0 20 20" fill="none">
+                  <path
+                    d="M4.5 10h11m-4.5-4.5 4.5 4.5-4.5 4.5"
+                    stroke="currentColor"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth="1.6"
+                  />
+                </svg>
+              </span>
+            )}
+          </button>
+
+          <div className="trust-row">
+            <span className="lock-icon" aria-hidden="true">
+              <svg viewBox="0 0 16 16" fill="none">
+                <rect
+                  x="3.25"
+                  y="7"
+                  width="9.5"
+                  height="7"
+                  rx="1.5"
+                  stroke="currentColor"
+                  strokeWidth="1.3"
+                />
+                <path
+                  d="M5.5 7V4.75a2.5 2.5 0 0 1 5 0V7"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeWidth="1.3"
+                />
+              </svg>
+            </span>
+            Subscription stored securely · Sent only when triggered
+          </div>
+
+          {message && (
+            <p
+              className={`feedback feedback-${messageType}`}
+              role={messageType === "error" ? "alert" : "status"}
+            >
+              <span aria-hidden="true">
+                {messageType === "success" ? "✓" : "!"}
+              </span>
+              {message}
+            </p>
+          )}
         </div>
-      </main>
-    </div>
+
+        <div className="visual" aria-hidden="true">
+          <div className="visual-orbit orbit-outer" />
+          <div className="visual-orbit orbit-inner" />
+          <div className="visual-center">
+            <svg viewBox="0 0 96 96" fill="none">
+              <path
+                d="M70 38a22 22 0 0 0-44 0c0 25-10 25-10 32h64c0-7-10-7-10-32Z"
+                fill="url(#bell-fill)"
+                stroke="#f8f6f1"
+                strokeWidth="2"
+              />
+              <path
+                d="M41 78a7 7 0 0 0 14 0"
+                stroke="#f8f6f1"
+                strokeLinecap="round"
+                strokeWidth="2"
+              />
+              <circle cx="72" cy="24" r="7" fill="#df7554" />
+              <circle cx="72" cy="24" r="3" fill="#fffaf4" />
+              <defs>
+                <linearGradient
+                  id="bell-fill"
+                  x1="20"
+                  x2="76"
+                  y1="20"
+                  y2="80"
+                  gradientUnits="userSpaceOnUse"
+                >
+                  <stop stopColor="#e9b18f" />
+                  <stop offset="1" stopColor="#ba644e" />
+                </linearGradient>
+              </defs>
+            </svg>
+          </div>
+          <div className="signal signal-one" />
+          <div className="signal signal-two" />
+          <div className="signal signal-three" />
+          <div className="visual-caption">
+            <span className="caption-dot" />
+            <span>READY WHEN YOU ARE</span>
+          </div>
+        </div>
+      </section>
+
+      <section className="steps" aria-label="How it works">
+        <article className="step">
+          <span className="step-number">01</span>
+          <div>
+            <h2>Allow</h2>
+            <p>Give this device permission to show notifications.</p>
+          </div>
+        </article>
+        <span className="step-divider" aria-hidden="true" />
+        <article className="step">
+          <span className="step-number">02</span>
+          <div>
+            <h2>Subscribe</h2>
+            <p>Your device registers securely with the push service.</p>
+          </div>
+        </article>
+        <span className="step-divider" aria-hidden="true" />
+        <article className="step">
+          <span className="step-number">03</span>
+          <div>
+            <h2>Get pinged</h2>
+            <p>Notifications arrive, even with the app closed.</p>
+          </div>
+        </article>
+      </section>
+
+      <footer className="footer">
+        <span>MADE FOR THE MOMENT YOU NEED A PING.</span>
+        <span className="footer-right">PUSH LAB <span>©</span> 2026</span>
+      </footer>
+    </main>
   );
 }

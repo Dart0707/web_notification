@@ -1,0 +1,96 @@
+import { Redis } from "@upstash/redis";
+
+export type PushSubscriptionInput = {
+  endpoint: string;
+  keys: {
+    p256dh: string;
+    auth: string;
+  };
+};
+
+export type VapidConfiguration = {
+  publicKey: string;
+  privateKey: string;
+  subject: string;
+};
+
+export const subscriptionSet = "push:subscriptions";
+
+export function isPushSubscription(
+  value: unknown,
+): value is PushSubscriptionInput {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+
+  const subscription = value as Partial<PushSubscriptionInput>;
+
+  if (
+    typeof subscription.endpoint !== "string" ||
+    typeof subscription.keys !== "object" ||
+    subscription.keys === null
+  ) {
+    return false;
+  }
+
+  try {
+    return (
+      new URL(subscription.endpoint).protocol === "https:" &&
+      typeof subscription.keys.p256dh === "string" &&
+      subscription.keys.p256dh.length > 0 &&
+      typeof subscription.keys.auth === "string" &&
+      subscription.keys.auth.length > 0
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function getPushErrorStatus(error: unknown): number | undefined {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "statusCode" in error &&
+    typeof error.statusCode === "number"
+  ) {
+    return error.statusCode;
+  }
+
+  return undefined;
+}
+
+export function getVapidConfiguration(): VapidConfiguration | null {
+  const publicKey = process.env.VAPID_PUBLIC_KEY;
+  const privateKey = process.env.VAPID_PRIVATE_KEY;
+  const subject = process.env.VAPID_SUBJECT;
+
+  if (!publicKey || !privateKey || !subject) {
+    return null;
+  }
+
+  return { publicKey, privateKey, subject };
+}
+
+export function getRedis(): Redis | null {
+  const url = process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+
+  if (!url || !token) {
+    return null;
+  }
+
+  return new Redis({ url, token });
+}
+
+export async function removeSubscription(
+  redis: Redis,
+  serializedSubscription: string,
+): Promise<boolean> {
+  try {
+    await redis.srem(subscriptionSet, serializedSubscription);
+    return true;
+  } catch {
+    console.error("Could not remove push subscription from Redis.");
+    return false;
+  }
+}
